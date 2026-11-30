@@ -70,12 +70,23 @@ struct FrameTap: AsyncParsableCommand {
 	@Option(help: "Output directory (default: <video>-frames).")
 	var out: String?
 
-	/// 在 parse 階段攔下不合法的 `--max-frames`——負值會讓後續 `Range` 建構崩潰、`0` 會靜默印出
-	/// 0 幀後正常結束，此處統一提早失敗，兩種失效模式都不留給使用者自行踩到。
+	/// 在 parse 階段攔下數值選項的不合法值，統一提早失敗，不留給使用者自行踩到。
+	///
+	/// - `--max-frames`：負值會讓後續 `Range` 建構崩潰、`0` 會靜默印出 0 幀後正常結束。
+	/// - `--fps`：`0` 與負值會被 `makePlan(duration:)` 的 `max(1, …)` 夾成 1 幀；`nan` 與 `inf`
+	///   則無法換算成幀數（`Int(_:)` 不接受非有限值）。
+	/// - `--width`：零或負的輸出寬度沒有意義。
+	/// - `--quality`：help 文字宣告區間為 0–1。
 	mutating func validate() throws {
 		guard maxFrames > 0 else {
 			throw ValidationError("--max-frames must be positive (got \(maxFrames))")
 		}
+		guard
+			fps.isFinite,
+			fps > 0
+		else { throw ValidationError("--fps must be a positive finite number (got \(fps))") }
+		guard width > 0 else { throw ValidationError("--width must be positive (got \(width))") }
+		guard (0 ... 1).contains(quality) else { throw ValidationError("--quality must be between 0 and 1 (got \(quality))") }
 	}
 
 	/// CLI 主流程：驗證來源檔存在、讀取影片長度、算出抽幀計畫、逐幀抽取並落盤、印出摘要。
