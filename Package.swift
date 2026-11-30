@@ -12,10 +12,26 @@ let package = Package(
 		.package(url: "https://github.com/UnpxreTW/SwiftStyleKit.git", from: "2.0.0"),
 	],
 	targets: [
+		.target(
+			name: "FrameTapKit",
+			plugins: [
+				.plugin(name: "SwiftStyleLint", package: "SwiftStyleKit"),
+			]
+		),
 		.executableTarget(
 			name: "FrameTap",
 			dependencies: [
+				"FrameTapKit",
 				.product(name: "ArgumentParser", package: "swift-argument-parser"),
+			],
+			plugins: [
+				.plugin(name: "SwiftStyleLint", package: "SwiftStyleKit"),
+			]
+		),
+		.testTarget(
+			name: "FrameTapKitTests",
+			dependencies: [
+				"FrameTapKit",
 			],
 			plugins: [
 				.plugin(name: "SwiftStyleLint", package: "SwiftStyleKit"),
