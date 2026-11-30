@@ -63,9 +63,8 @@ frametap clip.mp4
 
 ```bash
 swift build   # 建置（含 SwiftStyleLint plugin 自動掃 house-style，違規印 warning、預設不擋 build）
+swift test    # 跑 FrameTapKit 的單元測試
 ```
-
-目前無 test target；`swift test` 待補上單元測試後才適用。
 
 格式化（[SwiftStyleKit](https://github.com/UnpxreTW/SwiftStyleKit) 的 SwiftFormat 包裝）：
 
@@ -73,5 +72,5 @@ swift build   # 建置（含 SwiftStyleLint plugin 自動掃 house-style，違�
 swift package plugin --allow-writing-to-package-directory format-source-code
 ```
 
-CI（GitHub Actions）：`build.yml` 每次 PR／push main 跑 `swift build`；`reuse.yml` 檢查
-REUSE／SPDX 授權合規；`release.yml` 在打 tag 時建置 arm64 二進位並發 GitHub Release。
+CI（GitHub Actions）：`build.yml` 每次 PR／push main 跑 `swift build`；`test.yml` 跑 `swift test`；
+`reuse.yml` 檢查 REUSE／SPDX 授權合規；`release.yml` 在打 tag 時建置 arm64 二進位並發 GitHub Release。
