@@ -10,6 +10,7 @@ import ArgumentParser
 import AVFoundation
 import CoreGraphics
 import Foundation
+import FrameTapKit
 import ImageIO
 import UniformTypeIdentifiers
 
@@ -28,28 +29,6 @@ struct FrameTap: AsyncParsableCommand {
 		abstract: "Native macOS video frame extractor (AVFoundation, no ffmpeg)."
 	)
 
-	/// 把 `S` / `MM:SS` / `HH:MM:SS` 三種時間字串格式解析成秒數。
-	///
-	/// 依冒號分段數決定進位權重（1 段＝秒、2 段＝分:秒、3 段＝時:分:秒）；段數或任一段非數字
-	/// 皆視為格式錯誤，拋 `FrameTapError` 而非回傳預設值——時間解析錯誤不該被靜默吞掉。
-	static func parseTime(_ value: String) throws -> Double {
-		let parts: [String] = value.split(separator: ":").map(String.init)
-		let numbers: [Double] = parts.compactMap { Double($0) }
-		guard numbers.count == parts.count, !numbers.isEmpty else {
-			throw FrameTapError("invalid time '\(value)' (expected S, MM:SS, or HH:MM:SS)")
-		}
-		switch numbers.count {
-		case 1:
-			return numbers[0]
-		case 2:
-			return numbers[0] * 60 + numbers[1]
-		case 3:
-			return numbers[0] * 3600 + numbers[1] * 60 + numbers[2]
-		default:
-			throw FrameTapError("invalid time '\(value)' (too many ':' components)")
-		}
-	}
-
 	/// 把診斷訊息印到 stderr，讓 stdout 全程只留給機器可讀的抽幀產物清單。
 	static func printError(_ message: String) {
 		FileHandle.standardError.write(Data((message + "\n").utf8))
@@ -59,7 +38,7 @@ struct FrameTap: AsyncParsableCommand {
 	@Argument(help: "Path to the video file (.mp4 / .mov, H.264 / HEVC).")
 	var video: String
 
-	/// 抽幀區間起點，接受 `parseTime(_:)` 的三種時間格式；未指定則從影片開頭起算。
+	/// 抽幀區間起點，接受 `TimeParser.parse(_:)` 的三種時間格式；未指定則從影片開頭起算。
 	@Option(help: "Start time: seconds, MM:SS, or HH:MM:SS.")
 	var start: String?
 
@@ -135,8 +114,8 @@ struct FrameTap: AsyncParsableCommand {
 	/// 不是截斷尾巴（丟掉超出範圍的幀），而是重算 `effectiveFps` 讓 `maxFrames` 幀數均勻鋪滿整個
 	/// 區間——確保拿到的影格仍覆蓋完整時間跨度，只是取樣密度變低。
 	private func makePlan(duration: Double) throws -> FramePlan {
-		let startSeconds: Double = try start.map(Self.parseTime) ?? 0
-		let endSeconds: Double = try min(end.map(Self.parseTime) ?? duration, duration)
+		let startSeconds: Double = try start.map(TimeParser.parse) ?? 0
+		let endSeconds: Double = try min(end.map(TimeParser.parse) ?? duration, duration)
 		guard endSeconds > startSeconds else {
 			throw FrameTapError("--end (\(endSeconds)s) must be greater than --start (\(startSeconds)s)")
 		}
