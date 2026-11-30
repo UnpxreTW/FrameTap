@@ -37,5 +37,14 @@ let package = Package(
 				.plugin(name: "SwiftStyleLint", package: "SwiftStyleKit"),
 			]
 		),
+		.testTarget(
+			name: "FrameTapTests",
+			dependencies: [
+				"FrameTap",
+			],
+			plugins: [
+				.plugin(name: "SwiftStyleLint", package: "SwiftStyleKit"),
+			]
+		),
 	]
 )
