@@ -110,7 +110,7 @@ struct FrameTap: AsyncParsableCommand {
 
 	/// 把 `--start` / `--end` / `--fps` / `--max-frames` 解析並收斂成一份抽幀計畫。
 	///
-	/// 核心邏輯是 frame budget 超量時的降 fps 演算法：期望幀數 `wanted` 超過 `maxFrames` 時，
+	/// 核心邏輯是 frame budget 超量時的降 fps 演算法：期望幀數（見 `FrameBudget`）超過 `maxFrames` 時，
 	/// 不是截斷尾巴（丟掉超出範圍的幀），而是重算 `effectiveFps` 讓 `maxFrames` 幀數均勻鋪滿整個
 	/// 區間——確保拿到的影格仍覆蓋完整時間跨度，只是取樣密度變低。
 	private func makePlan(duration: Double) throws -> FramePlan {
@@ -120,12 +120,12 @@ struct FrameTap: AsyncParsableCommand {
 			throw FrameTapError("--end (\(endSeconds)s) must be greater than --start (\(startSeconds)s)")
 		}
 		let span: Double = endSeconds - startSeconds
-		let wanted: Int = max(1, Int((span * fps).rounded()))
-		let frameCount: Int = min(wanted, maxFrames)
+		let budget: FrameBudget = .init(span: span, framesPerSecond: fps, maxFrames: maxFrames)
+		let frameCount: Int = budget.frameCount
 		let effectiveFps: Double = .init(frameCount) / span
-		if wanted > maxFrames {
+		if budget.exceedsLimit {
 			let lowered: String = .init(format: "%.1f", effectiveFps)
-			let message: String = "[frametap] \(wanted) frames exceeds --max-frames \(maxFrames); "
+			let message: String = "[frametap] \(budget.requestedFramesText) frames exceeds --max-frames \(maxFrames); "
 				+ "lowering to \(lowered)fps (\(frameCount) frames)"
 			Self.printError(message)
 		}
