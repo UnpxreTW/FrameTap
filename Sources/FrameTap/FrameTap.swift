@@ -70,13 +70,43 @@ struct FrameTap: AsyncParsableCommand {
 	@Option(help: "Output directory (default: <video>-frames).")
 	var out: String?
 
+	/// 取樣方式：`interval`（預設、等時間間隔）或 `still`（畫面停下來才取，見 `StillFramePlanner`）。
+	@Option(help: "Sampling mode: interval (evenly spaced) or still (one frame per still segment).")
+	internal var mode: SamplingMode = .interval
+
+	/// `still` 模式判定畫面靜止的差異門檻（相鄰掃描格的平均絕對亮度差，0–1）；未指定則依影片自動估計。
+	@Option(
+		name: .customLong("still-threshold"),
+		help: "Still mode: luma difference below which the picture counts as still (0-1, default: automatic)."
+	)
+	internal var stillThreshold: Double?
+
+	/// `still` 模式靜止段的最短持續秒數；未指定時用 `defaultMinimumStillDuration`。
+	@Option(name: .customLong("min-still"), help: "Still mode: minimum still duration in seconds (default: 0.8).")
+	internal var minimumStillDuration: Double?
+
+	/// `still` 模式判定換場景的變動區塊比例（0–1）；未指定時用 `defaultSceneChange`。
+	@Option(
+		name: .customLong("scene-change"),
+		help: "Still mode: changed-block ratio at which the next still counts as a new scene (0-1, default: 0.7)."
+	)
+	internal var sceneChange: Double?
+
+	/// `still` 模式改成每個靜止段都輸出一張，而不是每個場景只輸出最後一段。
+	@Flag(
+		name: .customLong("every-still"),
+		help: "Still mode: output every still segment, not only the last one per scene."
+	)
+	internal var everyStill: Bool = false
+
 	/// 在 parse 階段攔下數值選項的不合法值，統一提早失敗，不留給使用者自行踩到。
 	///
 	/// - `--max-frames`：負值會讓後續 `Range` 建構崩潰、`0` 會靜默印出 0 幀後正常結束。
-	/// - `--fps`：`0` 與負值會被 `makePlan(duration:)` 的 `max(1, …)` 夾成 1 幀；`nan` 與 `inf`
+	/// - `--fps`：`0` 與負值會被 `makePlan(range:)` 的 `max(1, …)` 夾成 1 幀；`nan` 與 `inf`
 	///   則無法換算成幀數（`Int(_:)` 不接受非有限值）。
 	/// - `--width`：零或負的輸出寬度沒有意義。
 	/// - `--quality`：help 文字宣告區間為 0–1。
+	/// - `still` 模式專用選項：見 `validateStillOptions()`。
 	mutating func validate() throws {
 		guard maxFrames > 0 else {
 			throw ValidationError("--max-frames must be positive (got \(maxFrames))")
@@ -87,6 +117,7 @@ struct FrameTap: AsyncParsableCommand {
 		else { throw ValidationError("--fps must be a positive finite number (got \(fps))") }
 		guard width > 0 else { throw ValidationError("--width must be positive (got \(width))") }
 		guard (0 ... 1).contains(quality) else { throw ValidationError("--quality must be between 0 and 1 (got \(quality))") }
+		try validateStillOptions()
 	}
 
 	/// CLI 主流程：驗證來源檔存在、讀取影片長度、算出抽幀計畫、逐幀抽取並落盤、印出摘要。
@@ -101,17 +132,47 @@ struct FrameTap: AsyncParsableCommand {
 			throw FrameTapError("cannot read duration — unsupported codec? AVFoundation has no VP9 / webm")
 		}
 
-		let plan: FramePlan = try makePlan(duration: duration)
+		let range: (start: Double, end: Double) = try makeRange(duration: duration)
+		let sampling: (timestamps: [Double], rateText: String) = try await makeTimestamps(asset: asset, range: range)
 		let outputDirectory: URL = makeOutputDirectory(for: videoURL)
 		try FileManager.default.createDirectory(at: outputDirectory, withIntermediateDirectories: true)
 
 		let extracted: (lines: [String], pixelSize: String) = try await extractFrames(
-			from: asset, plan: plan, into: outputDirectory
+			from: asset,
+			at: sampling.timestamps,
+			into: outputDirectory
 		)
-		printSummary(extracted, plan: plan, outputDirectory: outputDirectory)
+		printSummary(
+			extracted,
+			requestedCount: sampling.timestamps.count,
+			rateText: sampling.rateText,
+			range: range,
+			outputDirectory: outputDirectory
+		)
 	}
 
 	// MARK: Private
+
+	/// `--min-still` 未指定時的最短靜止秒數。
+	private static let defaultMinimumStillDuration: Double = 0.8
+
+	/// `--scene-change` 未指定時的換場景變動區塊比例。
+	private static let defaultSceneChange: Double = 0.7
+
+	/// 把 `still` 模式的判定過程整理成一行診斷訊息（門檻、門檻來源、掃描格數、靜止段數與輸出張數）。
+	private static func describe(_ plan: StillFramePlanner.Plan) -> String {
+		let source: String = switch plan.thresholdSource {
+		case .option:
+			"--still-threshold"
+		case let .automatic(classMeanRatio):
+			"automatic, classes " + String(format: "%.1f", classMeanRatio) + "x apart"
+		case .fallback:
+			"fallback, no clear split"
+		}
+		let failed: String = plan.failedProbeCount > 0 ? " (\(plan.failedProbeCount) failed)" : ""
+		return "[frametap] still: threshold " + String(format: "%.5f", plan.threshold) + " (\(source)); "
+			+ "\(plan.probeCount) probes\(failed), \(plan.segmentCount) still segments, \(plan.timestamps.count) selected"
+	}
 
 	/// JPEG 落盤時的壓縮品質字典；`png` 格式不需要壓縮參數，回傳 `nil`。
 	private var imageProperties: CFDictionary? {
@@ -119,17 +180,79 @@ struct FrameTap: AsyncParsableCommand {
 		return [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
 	}
 
-	/// 把 `--start` / `--end` / `--fps` / `--max-frames` 解析並收斂成一份抽幀計畫。
+	/// `still` 模式專用選項的檢查：只能搭配 `--mode still`，數值須在各自的範圍內。
 	///
-	/// 核心邏輯是 frame budget 超量時的降 fps 演算法：期望幀數（見 `FrameBudget`）超過 `maxFrames` 時，
-	/// 不是截斷尾巴（丟掉超出範圍的幀），而是重算 `effectiveFps` 讓 `maxFrames` 幀數均勻鋪滿整個
-	/// 區間——確保拿到的影格仍覆蓋完整時間跨度，只是取樣密度變低。
-	private func makePlan(duration: Double) throws -> FramePlan {
+	/// 在 `interval` 模式下給這些選項不會有任何作用，直接拒絕，免得使用者以為已經生效。
+	private func validateStillOptions() throws {
+		let stillOptionGiven: Bool = stillThreshold != nil || minimumStillDuration != nil || sceneChange != nil
+		guard mode == .still || !(stillOptionGiven || everyStill) else {
+			throw ValidationError("--still-threshold, --min-still, --scene-change and --every-still require --mode still")
+		}
+		if let stillThreshold {
+			guard
+				stillThreshold > 0,
+				stillThreshold <= 1
+			else { throw ValidationError("--still-threshold must be greater than 0 and at most 1 (got \(stillThreshold))") }
+		}
+		if let minimumStillDuration {
+			guard
+				minimumStillDuration.isFinite,
+				minimumStillDuration > 0
+			else { throw ValidationError("--min-still must be a positive finite number (got \(minimumStillDuration))") }
+		}
+		if let sceneChange {
+			guard
+				sceneChange > 0,
+				sceneChange <= 1
+			else { throw ValidationError("--scene-change must be greater than 0 and at most 1 (got \(sceneChange))") }
+		}
+	}
+
+	/// 解析 `--start` / `--end`，收斂成影片時間軸上的區間；終點超過影片長度時夾到結尾。
+	private func makeRange(duration: Double) throws -> (start: Double, end: Double) {
 		let startSeconds: Double = try start.map(TimeParser.parse) ?? 0
 		let endSeconds: Double = try min(end.map(TimeParser.parse) ?? duration, duration)
 		guard endSeconds > startSeconds else {
 			throw FrameTapError("--end (\(endSeconds)s) must be greater than --start (\(startSeconds)s)")
 		}
+		return (startSeconds, endSeconds)
+	}
+
+	/// 依 `--mode` 決定要輸出的時間點，並附上摘要行用的取樣說明（`30.0fps` 或 `still`）。
+	private func makeTimestamps(
+		asset: AVAsset,
+		range: (start: Double, end: Double)
+	) async throws -> (timestamps: [Double], rateText: String) {
+		switch mode {
+		case .interval:
+			let plan: FramePlan = makePlan(range: range)
+			let timestamps: [Double] = (0 ..< plan.frameCount).map { index in
+				plan.start + Double(index) * (plan.span / Double(plan.frameCount))
+			}
+			return (timestamps, String(format: "%.1f", plan.effectiveFps) + "fps")
+		case .still:
+			let planner: StillFramePlanner = .init(
+				threshold: stillThreshold,
+				minimumDuration: minimumStillDuration ?? Self.defaultMinimumStillDuration,
+				selection: everyStill ? .all : .lastPerScene(sceneThreshold: sceneChange ?? Self.defaultSceneChange)
+			)
+			let plan: StillFramePlanner.Plan = try await planner.makePlan(asset: asset, start: range.start, end: range.end)
+			Self.printError(Self.describe(plan))
+			if plan.timestamps.isEmpty {
+				Self.printError("[frametap] still: no still segment found, no frames written")
+			}
+			return (plan.timestamps, "still")
+		}
+	}
+
+	/// 把區間與 `--fps` / `--max-frames` 收斂成一份等間隔抽幀計畫。
+	///
+	/// 核心邏輯是 frame budget 超量時的降 fps 演算法：期望幀數（見 `FrameBudget`）超過 `maxFrames` 時，
+	/// 不是截斷尾巴（丟掉超出範圍的幀），而是重算 `effectiveFps` 讓 `maxFrames` 幀數均勻鋪滿整個
+	/// 區間——確保拿到的影格仍覆蓋完整時間跨度，只是取樣密度變低。
+	private func makePlan(range: (start: Double, end: Double)) -> FramePlan {
+		let startSeconds: Double = range.start
+		let endSeconds: Double = range.end
 		let span: Double = endSeconds - startSeconds
 		let budget: FrameBudget = .init(span: span, framesPerSecond: fps, maxFrames: maxFrames)
 		let frameCount: Int = budget.frameCount
@@ -154,19 +277,20 @@ struct FrameTap: AsyncParsableCommand {
 		return URL(fileURLWithPath: out ?? defaultName, isDirectory: true)
 	}
 
-	/// 依 `plan` 逐幀 `await` 抽取並落盤，單幀失敗只印診斷、不中止整體流程。
+	/// 依 `timestamps` 逐幀 `await` 抽取並落盤，單幀失敗只印診斷、不中止整體流程。
 	///
 	/// 影格命名 `frame_%04d_t<秒>.<副檔名>` 同時編入序號與原始影片時間戳，讓每張影格檔名自帶
 	/// 時間語義；`lines` 依序累積 markdown 清單供 `printSummary` 印到 stdout。
 	private func extractFrames(
-		from asset: AVAsset, plan: FramePlan, into outputDirectory: URL
+		from asset: AVAsset,
+		at timestamps: [Double],
+		into outputDirectory: URL
 	) async throws -> (lines: [String], pixelSize: String) {
 		let generator: AVAssetImageGenerator = makeGenerator(for: asset)
 		let fileExtension: String = format == .jpg ? "jpg" : "png"
 		var lines: [String] = []
 		var pixelSize: String = ""
-		for index in 0 ..< plan.frameCount {
-			let timestamp: Double = plan.start + Double(index) * (plan.span / Double(plan.frameCount))
+		for (index, timestamp) in timestamps.enumerated() {
 			let requestedTime: CMTime = .init(seconds: timestamp, preferredTimescale: 600)
 			do {
 				let (image, _): (image: CGImage, actualTime: CMTime) = try await generator.image(at: requestedTime)
@@ -186,15 +310,19 @@ struct FrameTap: AsyncParsableCommand {
 	}
 
 	/// 把抽幀結果彙整成一行摘要＋輸出目錄＋逐幀清單，依序印到 stdout。
+	///
+	/// `rateText` 在 `interval` 模式是實際 fps（如 `30.0fps`），在 `still` 模式是 `still`。
 	private func printSummary(
 		_ extracted: (lines: [String], pixelSize: String),
-		plan: FramePlan, outputDirectory: URL
+		requestedCount: Int,
+		rateText: String,
+		range: (start: Double, end: Double),
+		outputDirectory: URL
 	) {
-		let fpsText: String = .init(format: "%.1f", plan.effectiveFps)
-		let startText: String = .init(format: "%.3f", plan.start)
-		let endText: String = .init(format: "%.3f", plan.end)
+		let startText: String = .init(format: "%.3f", range.start)
+		let endText: String = .init(format: "%.3f", range.end)
 		let fileExtension: String = format == .jpg ? "jpg" : "png"
-		let summary: String = "# frames: \(extracted.lines.count)/\(plan.frameCount) @ \(fpsText)fps · "
+		let summary: String = "# frames: \(extracted.lines.count)/\(requestedCount) @ \(rateText) · "
 			+ "\(extracted.pixelSize)px · \(fileExtension) · span \(startText)–\(endText)s"
 		print(summary)
 		print("# out: \(outputDirectory.path)")
