@@ -14,6 +14,8 @@ import FrameTapKit
 import ImageIO
 import UniformTypeIdentifiers
 
+// MARK: - FrameTap
+
 /// 原生 macOS 影片抽幀 CLI，只靠 `AVFoundation` 解 H.264 / HEVC、不依賴 ffmpeg 二進位。
 ///
 /// 抽幀結果（影格清單、每幀時間戳）以 markdown 清單印到 stdout，診斷訊息（降 fps 提示、
@@ -50,8 +52,14 @@ struct FrameTap: AsyncParsableCommand {
 	@Option(help: "Target frames per second.")
 	var fps: Double = 30
 
-	/// 影格數硬上限，防止長區間高 fps 組合把磁碟塞爆；必須為正值，見 `validate()`。
-	@Option(name: .customLong("max-frames"), help: "Hard cap; fps is lowered to fit if exceeded.")
+	/// 輸出影格數硬上限，防止長區間高 fps 組合把磁碟塞爆；必須為正值，見 `validate()`。
+	///
+	/// `interval` 模式超過時降 fps（見 `makePlan(range:)`）；`still` 模式超過時由 `OutputCap` 在選出的時間點裡
+	/// 平均留下這個數量。
+	@Option(
+		name: .customLong("max-frames"),
+		help: "Hard cap on output frames; interval mode lowers fps to fit, still mode keeps evenly spaced stills."
+	)
 	var maxFrames: Int = 100
 
 	/// 輸出影格寬度（像素），高度依原始長寬比自動縮放（見 `makeGenerator(for:)` 的 `maximumSize`）。
@@ -126,7 +134,7 @@ struct FrameTap: AsyncParsableCommand {
 		guard FileManager.default.fileExists(atPath: videoURL.path) else {
 			throw FrameTapError("file not found: \(video)")
 		}
-		let asset: AVURLAsset = .init(url: videoURL)
+		let asset: AVURLAsset = Self.makeAsset(url: videoURL)
 		let duration: Double = try await asset.load(.duration).seconds
 		guard duration.isFinite, duration > 0 else {
 			throw FrameTapError("cannot read duration — unsupported codec? AVFoundation has no VP9 / webm")
@@ -219,6 +227,9 @@ struct FrameTap: AsyncParsableCommand {
 	}
 
 	/// 依 `--mode` 決定要輸出的時間點，並附上摘要行用的取樣說明（`30.0fps` 或 `still`）。
+	///
+	/// 兩種模式的輸出張數都不超過 `--max-frames`：`interval` 模式降 fps，`still` 模式在選出的時間點裡平均留下
+	/// 上限張數，並在 stderr 印出選出與留下的張數。
 	private func makeTimestamps(
 		asset: AVAsset,
 		range: (start: Double, end: Double)
@@ -241,7 +252,7 @@ struct FrameTap: AsyncParsableCommand {
 			if plan.timestamps.isEmpty {
 				Self.printError("[frametap] still: no still segment found, no frames written")
 			}
-			return (plan.timestamps, "still")
+			return (Self.capStillTimestamps(plan.timestamps, maxFrames: maxFrames), "still")
 		}
 	}
 
