@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/UnpxreTW/SwiftStyleKit.git",
       "state" : {
-        "revision" : "bdbad295d10c00c742df250a176e3b119351d634",
-        "version" : "2.1.0"
+        "revision" : "c4f6c9efb40f1ca10e6d04fb17112b6bf8da2d73",
+        "version" : "2.2.0"
       }
     }
   ],
