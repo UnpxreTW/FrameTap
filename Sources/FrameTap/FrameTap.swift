@@ -37,7 +37,10 @@ struct FrameTap: AsyncParsableCommand {
 	}
 
 	/// 來源影片路徑，僅支援 AVFoundation 可解的 `.mp4` / `.mov`（H.264 / HEVC）；VP9 / webm 不受支援。
-	@Argument(help: "Path to the video file (.mp4 / .mov, H.264 / HEVC).")
+	@Argument(
+		help: "Path to the video file (.mp4 / .mov, H.264 / HEVC).",
+		completion: .file(extensions: ["mp4", "mov"])
+	)
 	var video: String
 
 	/// 抽幀區間起點，接受 `TimeParser.parse(_:)` 的三種時間格式；未指定則從影片開頭起算。
@@ -75,7 +78,7 @@ struct FrameTap: AsyncParsableCommand {
 	var quality: Double = 0.9
 
 	/// 輸出目錄；未指定則預設為 `<影片檔名（不含副檔名）>-frames`。
-	@Option(help: "Output directory (default: <video>-frames).")
+	@Option(help: "Output directory (default: <video>-frames).", completion: .directory)
 	var out: String?
 
 	/// 取樣方式：`interval`（預設、等時間間隔）或 `still`（畫面停下來才取，見 `StillFramePlanner`）。
