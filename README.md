@@ -6,6 +6,8 @@
 （`.mp4` / `.mov`、H.264 / HEVC）轉成一連串 PNG / JPEG 影格。它是為了把影格餵給 LLM
 視覺模型而做的（例如逐格逆向 UI 動畫）——這件大家通常為了它而拖進整個 ffmpeg 的窄差事。
 
+說明網頁：<https://unpxretw.github.io/FrameTap/>（概觀、常用範例與指令參考）
+
 ## 為什麼
 
 「影片 → 影格」的業界標準是 `ffmpeg`，但你其實只用到它的一個 filter（`-vf fps=N`）。在
@@ -123,5 +125,12 @@ swift test    # 跑 FrameTapKit 的單元測試
 swift package plugin --allow-writing-to-package-directory format-source-code
 ```
 
+產生說明網頁（DocC 靜態網站；指令參考由程式的參數定義產生，不手寫）：
+
+```bash
+bash scripts/build-docs.sh   # 輸出到 .build/docs-site
+```
+
 CI（GitHub Actions）：`build.yml` 每次 PR／push main 跑 `swift build`；`test.yml` 跑 `swift test`；
-`reuse.yml` 檢查 REUSE／SPDX 授權合規；`release.yml` 在打 tag 時建置 arm64 二進位並發 GitHub Release。
+`reuse.yml` 檢查 REUSE／SPDX 授權合規；`release.yml` 在打 tag 時建置 arm64 二進位並發 GitHub Release；
+`docs.yml` 在 PR 產生說明網頁確認沒有錯誤，在 main 上執行時發佈到 GitHub Pages。

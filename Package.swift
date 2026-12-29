@@ -8,7 +8,7 @@ let package = Package(
 		.executable(name: "frametap", targets: ["FrameTap"]),
 	],
 	dependencies: [
-		.package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
+		.package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.6.0"),
 		.package(url: "https://github.com/UnpxreTW/SwiftStyleKit.git", from: "2.0.0"),
 	],
 	targets: [

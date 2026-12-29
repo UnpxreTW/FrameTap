@@ -10,6 +10,7 @@ path = [
 	"Package.resolved",
 	"Package.swift",
 	"README.md",
+	"Sources/FrameTap/FrameTap.docc/**",
 	"docs/CODEOWNERS",
 	"docs/SECURITY.md",
 ]

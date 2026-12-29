@@ -3,3 +3,5 @@
 *.xcodeproj
 .DS_Store
 dist/
+# 由 scripts/build-docs.sh 從程式產生
+Sources/FrameTap/FrameTap.docc/frametap.md
