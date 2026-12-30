@@ -1,0 +1,12 @@
+{
+	"theme": {
+		"border-radius": "12px",
+		"aside": { "border-radius": "15px" },
+		"button": { "border-radius": "18px" },
+		"code": { "border-radius": "15px" },
+		"toggle": {
+			"border-radius-inner": "10px",
+			"border-radius-outer": "12px"
+		}
+	}
+}
