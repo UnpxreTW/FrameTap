@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # 產生說明網頁（靜態網站）。
-# 用法：bash scripts/build-docs.sh [輸出目錄]，預設 .build/docs-site。
+# 用法：bash scripts/build-docs.sh [輸出目錄]，預設 .build/docs-site。CI 使用 Xcode 27.2。
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,7 +39,10 @@ awk '
 mv "$reference.tmp" "$reference"
 grep -q '^### \\-\\-' "$reference" || { echo "error: unexpected format in $reference" >&2; exit 1; }
 
+# 兩個實驗選項：程式碼區塊加上複製鈕；內容直接寫進網頁，不執行 JavaScript 也讀得到。
 xcrun docc convert "$catalog" \
+	--enable-experimental-code-block-annotations \
+	--experimental-transform-for-static-hosting-with-content \
 	--fallback-display-name FrameTap \
 	--fallback-bundle-identifier io.github.unpxretw.FrameTap \
 	--transform-for-static-hosting \
@@ -59,3 +62,13 @@ cat > "$output/index.html" <<'HTML'
 <body><a href="documentation/overview/">FrameTap 說明網頁</a></body>
 </html>
 HTML
+
+# theme-settings.json 沒有側欄列與單行程式碼區塊的圓角設定，所以在每一頁另外加上樣式。
+# 覆寫變數而不是直接設 border-radius：原本沒有圓角的元件才不會跟著改變。
+# `sed -i ''` 是 macOS 內建版本的寫法，所以指定路徑。
+style='<style>.head-wrapper,.technology-title,.sidenav-toggle,.sidenav-icon-wrapper{--border-radius:6px}.code-listing.single-line{--border-radius:15px}</style>'
+find "$output" -name index.html -exec /usr/bin/sed -i '' "s|</head>|$style</head>|" {} +
+while IFS= read -r page; do
+	count="$(grep -oF "$style" "$page" | wc -l)" || true
+	[ "$count" -eq 1 ] || { echo "error: expected exactly one style block in $page, found $count" >&2; exit 1; }
+done < <(find "$output" -name index.html)
