@@ -13,6 +13,7 @@ path = [
 	"Sources/FrameTap/FrameTap.docc/**",
 	"docs/CODEOWNERS",
 	"docs/SECURITY.md",
+	"docs/readme/**",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Unpxre (GitHub: UnpxreTW)"
