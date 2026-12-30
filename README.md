@@ -13,7 +13,9 @@ swift build -c release
 cp .build/release/frametap /usr/local/bin/   # or anywhere on your $PATH
 ```
 
-## Use
+需要 macOS 13 以上。
+
+## 用法
 
 ```bash
 frametap clip.mp4   # writes frames to ./clip-frames/

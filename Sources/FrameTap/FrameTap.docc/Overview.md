@@ -62,6 +62,7 @@ frametap slides.mp4 --mode still --format jpg --out slides
 
 - <doc:Options>
 - <doc:StillMode>
+- <doc:ShellCompletion>
 
 ### 指令參考
 
