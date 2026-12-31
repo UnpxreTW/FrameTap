@@ -39,7 +39,7 @@ struct FrameTap: AsyncParsableCommand {
 	/// 來源影片路徑，僅支援 AVFoundation 可解的 `.mp4` / `.mov`（H.264 / HEVC）；VP9 / webm 不受支援。
 	@Argument(
 		help: "Path to the video file (.mp4 / .mov, H.264 / HEVC).",
-		completion: .file(extensions: ["mp4", "mov"])
+		completion: .file(extensions: Self.completedVideoExtensions)
 	)
 	var video: String
 
