@@ -12,6 +12,15 @@ import FrameTapKit
 
 extension FrameTap {
 
+	/// 補完影片參數時列出的副檔名，含 `mp4` 與 `mov` 的每一種大小寫寫法。
+	///
+	/// zsh、bash、fish 比對副檔名都區分大小寫；fish 的補完檔把副檔名當成純文字，`[mM]` 這類寫法在 fish 不會生效，
+	/// 所以逐一列出，不寫成萬用字元。
+	internal static let completedVideoExtensions: [String] = [
+		"mp4", "Mp4", "mP4", "MP4",
+		"mov", "Mov", "mOv", "moV", "MOv", "MoV", "mOV", "MOV"
+	]
+
 	/// 開啟來源影片，並禁止它經由資料參照讀取任何其他檔案。
 	///
 	/// QuickTime 影片可以只帶指向別處的資料參照、不含影像資料本身；未設限制時，開一支外來的 `.mov`
