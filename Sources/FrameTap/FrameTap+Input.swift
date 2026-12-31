@@ -33,6 +33,16 @@ extension FrameTap {
 		return AVURLAsset(url: url, options: options)
 	}
 
+	/// 以 24、30、60 kHz 和 90 kHz 的公倍數表示影格邊界，保留 1001/60000 秒等格距。
+	/// 先四捨五入到最近的刻度，避免浮點誤差讓剛好落在格首的時間向下截斷到前一格。
+	internal static func frameTime(seconds: Double) -> CMTime {
+		let scale: CMTimeScale = 360_000_000
+		guard let ticks: CMTimeValue = .init(exactly: (seconds * Double(scale)).rounded()) else {
+			return CMTime(seconds: seconds, preferredTimescale: scale)
+		}
+		return CMTime(value: ticks, timescale: scale)
+	}
+
 	/// 把 `still` 模式選出的時間點收斂到 `maxFrames` 張內：超過時由 `OutputCap` 平均留下上限張數，
 	/// 並在 stderr 印出選出與留下的張數。
 	internal static func capStillTimestamps(_ timestamps: [Double], maxFrames: Int) -> [Double] {
