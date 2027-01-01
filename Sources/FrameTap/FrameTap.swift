@@ -305,7 +305,7 @@ struct FrameTap: AsyncParsableCommand {
 		var lines: [String] = []
 		var pixelSize: String = ""
 		for (index, timestamp) in timestamps.enumerated() {
-			let requestedTime: CMTime = .init(seconds: timestamp, preferredTimescale: 600)
+			let requestedTime: CMTime = FrameTap.frameTime(seconds: timestamp)
 			do {
 				let (image, _): (image: CGImage, actualTime: CMTime) = try await generator.image(at: requestedTime)
 				if pixelSize.isEmpty {

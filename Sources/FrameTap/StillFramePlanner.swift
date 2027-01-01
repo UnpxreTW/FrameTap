@@ -115,7 +115,7 @@ internal struct StillFramePlanner {
 	/// 取一格並轉成亮度畫面；取格或轉換失敗回傳 `nil`，由呼叫端當成缺值。
 	private static func probe(_ generator: AVAssetImageGenerator, at time: Double) async -> LumaFrame? {
 		do {
-			let requestedTime: CMTime = .init(seconds: time, preferredTimescale: 600)
+			let requestedTime: CMTime = FrameTap.frameTime(seconds: time)
 			let (image, _): (image: CGImage, actualTime: CMTime) = try await generator.image(at: requestedTime)
 			return try LumaFrame(image: image)
 		} catch {
